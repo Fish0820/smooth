@@ -515,11 +515,36 @@ pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn shadow_strength_changes_the_alpha_outside_the_island() {
         // At 100% scale the top edge is 34 pixels in from the texture boundary.
-        let alpha = |strength| super::shadow_pixels(114, 34.0, 22.0, strength)[(30 * 114 + 57) * 4 + 3];
+        let alpha = |strength| shadow_pixels(114, 34.0, 22.0, strength)[(30 * 114 + 57) * 4 + 3];
         assert_eq!(alpha(0.0), 0);
         assert!(0 < alpha(0.5) && alpha(0.5) < alpha(1.0) && alpha(1.0) < alpha(1.5));
+    }
+
+    #[test]
+    fn live_shadow_changes_only_replace_the_shadow_brush() -> Result<()> {
+        use windows::Win32::System::WinRT::*;
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
+        let gfx = Gfx::new()?;
+        let glass = Glass::new(&gfx, (800.0, 600.0))?;
+        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 0.0)?;
+        glass.style(&off, &Palette::new(true, Color::WHITE, 0.62))?;
+        let backdrop = glass.backdrop.Brush()?;
+        assert!(off.shadow.is_none() && !glass.shadow.IsVisible()?);
+        for strength in [0.5, 1.0, 1.5] {
+            let style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, strength)?;
+            glass.set_shadow(&style)?;
+            assert!(glass.shadow.IsVisible()?);
+            assert_eq!(Some(glass.shadow.Brush()?.cast::<CompositionNineGridBrush>()?), style.shadow);
+            glass.set_shadow(&off)?;
+            assert!(!glass.shadow.IsVisible()?);
+            assert_eq!(glass.backdrop.Brush()?, backdrop);
+        }
+        Ok(())
     }
 }
