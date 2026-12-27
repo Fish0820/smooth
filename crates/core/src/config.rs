@@ -171,6 +171,7 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
+    /// Outer shadow of the taskbar islands, independent of panel shadows.
     pub shadow: bool,
     /// 0.0 (none) – 1.5 (strong); 1.0 matches the default strength.
     pub shadow_strength: f32,
@@ -187,13 +188,20 @@ impl Look {
     pub const SHADOW_STRENGTH_MIN: f32 = 0.0;
     pub const SHADOW_STRENGTH_MAX: f32 = 1.5;
 
-    /// Effective shadow strength for the current theme (`0.0` when switched off).
+    pub fn theme_shadow(dark: bool) -> f32 {
+        if dark {
+            1.0
+        } else {
+            0.55
+        }
+    }
+
+    /// Effective shadow strength for the taskbar (`0.0` when switched off).
     pub fn shadow_level(&self, dark: bool) -> f32 {
         if !self.shadow {
             return 0.0;
         }
-        let base = if dark { 1.0 } else { 0.55 };
-        base * self.shadow_strength
+        Self::theme_shadow(dark) * self.shadow_strength
     }
 }
 
@@ -581,7 +589,8 @@ mod tests {
     }
     #[test]
     fn shadow_level_respects_toggle_strength_and_theme() {
-        let mut c = Config::default();
+        let mut c = Config::parse("[look]\ntint = 0.5\nglass = \"solid\"");
+        assert_eq!((c.look.tint, c.look.glass), (0.5, Glass::Solid));
         assert!(c.look.shadow);
         assert_eq!(c.look.shadow_level(true), 1.0);
         assert_eq!(c.look.shadow_level(false), 0.55);
@@ -591,8 +600,21 @@ mod tests {
         c.look.shadow = false;
         assert_eq!(c.look.shadow_level(true), 0.0);
         assert_eq!(c.look.shadow_level(false), 0.0);
-        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(!saved.look.shadow);
         assert_eq!(saved.look.shadow_strength, 0.5);
+        saved.look.shadow = true;
+        assert_eq!(saved.look.shadow_level(true), 0.5);
+    }
+    #[test]
+    fn invalid_shadow_settings_preserve_the_rest_of_the_look() {
+        for value in ["nan", "inf", "-inf", "\"strong\""] {
+            let c = Config::parse(&format!("[look]\ntint = 0.5\nshadow = false\nshadow_strength = {value}"));
+            assert_eq!((c.look.tint, c.look.shadow, c.look.shadow_strength), (0.5, false, 1.0));
+        }
+        let c = Config::parse("[look]\nshadow = \"yes\"\nshadow_strength = 0.0");
+        assert!(c.look.shadow);
+        assert_eq!(c.look.shadow_level(true), 0.0);
+        assert_eq!(Look::theme_shadow(true), 1.0);
     }
 }

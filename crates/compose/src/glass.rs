@@ -40,6 +40,7 @@ pub enum Backdrop {
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: Option<CompositionNineGridBrush>,
+    pub shadow_strength: f32,
     pub shadow_reach: f32,
 }
 
@@ -60,7 +61,7 @@ impl GlassStyle {
         } else {
             None
         };
-        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach })
     }
 }
 
@@ -259,11 +260,16 @@ impl Glass {
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
+        // Keep the geometry bound even when the shadow is switched off.
+        let r = s.shadow_reach;
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
+        self.set_shadow(s)
+    }
+
+    pub fn set_shadow(&self, s: &GlassStyle) -> Result<()> {
         if let Some(brush) = &s.shadow {
             self.shadow.SetBrush(brush)?;
-            let r = s.shadow_reach;
-            self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
-            self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
             self.shadow.SetIsVisible(true)
         } else {
             self.shadow.SetIsVisible(false)
@@ -505,4 +511,15 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shadow_strength_changes_the_alpha_outside_the_island() {
+        // At 100% scale the top edge is 34 pixels in from the texture boundary.
+        let alpha = |strength| super::shadow_pixels(114, 34.0, 22.0, strength)[(30 * 114 + 57) * 4 + 3];
+        assert_eq!(alpha(0.0), 0);
+        assert!(0 < alpha(0.5) && alpha(0.5) < alpha(1.0) && alpha(1.0) < alpha(1.5));
+    }
 }

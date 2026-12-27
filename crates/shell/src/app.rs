@@ -2105,7 +2105,7 @@ impl App {
 
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
-        let was = self.st.cfg.clone();
+        let mut was = self.st.cfg.clone();
         f(&mut self.st.cfg);
         self.st.cfg.repair();
         let now = self.st.cfg.clone();
@@ -2114,6 +2114,14 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        // Overlay::refresh swaps just the island shadows. Avoid recreating every
+        // backdrop and page on each step of the slider.
+        was.look.shadow = now.look.shadow;
+        was.look.shadow_strength = now.look.shadow_strength;
+        if was == now {
+            self.dirty |= topic::VIEW;
+            return;
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
