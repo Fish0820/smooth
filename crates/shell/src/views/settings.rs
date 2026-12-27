@@ -226,7 +226,7 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
-            l.toggle(tr("Taskbar shadow"), "", cfg.look.shadow, |c| c.look.shadow ^= true);
+            l.toggle(tr("Taskbar and Settings shadows"), "", cfg.look.shadow, |c| c.look.shadow ^= true);
             if cfg.look.shadow {
                 if let Some(q) = l.row(tr("Shadow strength"), "", 250.0) {
                     let strength = cfg.look.shadow_strength;

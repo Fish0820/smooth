@@ -171,7 +171,7 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
-    /// Outer shadow of the taskbar islands, independent of panel shadows.
+    /// Shared outer shadow of the taskbar islands and Settings.
     pub shadow: bool,
     /// 0.0 (none) – 1.5 (strong); 1.0 matches the default strength.
     pub shadow_strength: f32,
@@ -196,7 +196,7 @@ impl Look {
         }
     }
 
-    /// Effective shadow strength for the taskbar (`0.0` when switched off).
+    /// Effective shadow strength for the taskbar and Settings (`0.0` when switched off).
     pub fn shadow_level(&self, dark: bool) -> f32 {
         if !self.shadow {
             return 0.0;
