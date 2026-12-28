@@ -1219,7 +1219,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        let blur = (9.0 * self.st.cfg.look.glass_blur).round() as u32;
+        let blur = (9.0 * self.st.cfg.look.glass_blur).round() as usize;
         jobs::wallpaper(&self.link, main, v, blur);
     }
 
