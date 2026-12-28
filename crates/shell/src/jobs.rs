@@ -511,7 +511,7 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, blur: u32) {
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
@@ -520,7 +520,9 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             .into_iter()
             .map(|(id, x, y, w, h)| {
                 let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
-                p.blur(9);
+                if blur > 0 {
+                    p.blur(blur);
+                }
                 (id, p)
             })
             .collect();

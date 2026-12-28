@@ -222,9 +222,31 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
-            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 250.0) {
+                let tint = cfg.look.tint;
+                let slider = rect(q.right() - 246.0, q.cy() - 15.0, 180.0, 30.0);
+                let range = Look::TINT_MAX - Look::TINT_MIN;
+                l.ui.slider(slider, (tint - Look::TINT_MIN) / range, None, tr("Tint"), Slide::Tint);
+                let color = l.ui.c.text;
+                l.ui.right(&smooth_core::i18n::percent((tint * 100.0).round() as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+            }
+            if cfg.look.glass != Glass::Solid {
+                if let Some(q) = l.row(tr("Glass blur"), "", 250.0) {
+                    let blur = cfg.look.glass_blur;
+                    let slider = rect(q.right() - 246.0, q.cy() - 15.0, 180.0, 30.0);
+                    let range = Look::GLASS_BLUR_MAX - Look::GLASS_BLUR_MIN;
+                    l.ui.slider(slider, (blur - Look::GLASS_BLUR_MIN) / range, None, tr("Glass blur"), Slide::GlassBlur);
+                    let color = l.ui.c.text;
+                    l.ui.right(&smooth_core::i18n::percent((blur * 100.0).round() as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+                }
+            }
+            if let Some(q) = l.row(tr("Glass highlight"), "", 250.0) {
+                let rim = cfg.look.glass_rim;
+                let slider = rect(q.right() - 246.0, q.cy() - 15.0, 180.0, 30.0);
+                let range = Look::GLASS_RIM_MAX - Look::GLASS_RIM_MIN;
+                l.ui.slider(slider, (rim - Look::GLASS_RIM_MIN) / range, None, tr("Glass highlight"), Slide::GlassRim);
+                let color = l.ui.c.text;
+                l.ui.right(&smooth_core::i18n::percent((rim * 100.0).round() as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }
             l.toggle(tr("Outer shadows"), "", cfg.look.shadow, |c| c.look.shadow ^= true);
             if cfg.look.shadow {
@@ -247,6 +269,7 @@ fn rows(l: &mut List, p: Page) {
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.field(tr("Fallback typeface"), tr("Used for glyphs missing from the main font, such as Chinese"), Field::FontFallback, "PingFang SC");
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));

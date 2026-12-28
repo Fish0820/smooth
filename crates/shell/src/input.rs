@@ -549,7 +549,15 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set(|c| c.look.tint = Look::TINT_MIN + (Look::TINT_MAX - Look::TINT_MIN) * v),
+            Slide::GlassBlur => self.set(|c| {
+                let raw = Look::GLASS_BLUR_MIN + (Look::GLASS_BLUR_MAX - Look::GLASS_BLUR_MIN) * v;
+                c.look.glass_blur = (raw * 100.0).round() / 100.0;
+            }),
+            Slide::GlassRim => self.set(|c| {
+                let raw = Look::GLASS_RIM_MIN + (Look::GLASS_RIM_MAX - Look::GLASS_RIM_MIN) * v;
+                c.look.glass_rim = (raw * 100.0).round() / 100.0;
+            }),
             Slide::Shadow => self.set(|c| {
                 let raw = Look::SHADOW_STRENGTH_MIN + (Look::SHADOW_STRENGTH_MAX - Look::SHADOW_STRENGTH_MIN) * v;
                 c.look.shadow_strength = (raw * 100.0).round() / 100.0;

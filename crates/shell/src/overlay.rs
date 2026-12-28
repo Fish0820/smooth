@@ -210,7 +210,7 @@ impl Overlay {
             bars,
             panels,
             touch,
-            style: GlassStyle::new(gfx, Backdrop::Solid, scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size)?,
+            style: GlassStyle::new(gfx, Backdrop::Solid, scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size, st.cfg.look.glass_blur, st.cfg.look.glass_rim)?,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -264,7 +264,7 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
-        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size)?;
+        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size, st.cfg.look.glass_blur, st.cfg.look.glass_rim)?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
@@ -344,6 +344,7 @@ impl Overlay {
         let unseen = std::mem::take(&mut self.unseen);
 
         let shadow_changed = self.style.set_shadow(&self.gfx, self.scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size)?;
+        let rim_changed = self.style.set_rim(st.cfg.look.glass_rim);
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -354,6 +355,9 @@ impl Overlay {
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     if shadow_changed {
                         s.glass.set_shadow(&self.style)?;
+                    }
+                    if rim_changed {
+                        s.glass.set_rim(&st.pal, self.style.glass_rim)?;
                     }
                     // Growing swings a little, going back does not.
                     let spring = match panel {
@@ -423,6 +427,9 @@ impl Overlay {
                     if shadow_changed {
                         s.glass.set_shadow(&self.style)?;
                     }
+                    if rim_changed {
+                        s.glass.set_rim(&st.pal, self.style.glass_rim)?;
+                    }
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
@@ -449,12 +456,22 @@ impl Overlay {
                 (None, None) => {}
             }
         }
-        if shadow_changed {
+        if shadow_changed || rim_changed {
             if let Some(s) = &self.cargo {
-                s.glass.set_shadow(&self.style)?;
+                if shadow_changed {
+                    s.glass.set_shadow(&self.style)?;
+                }
+                if rim_changed {
+                    s.glass.set_rim(&st.pal, self.style.glass_rim)?;
+                }
             }
             for (s, _) in &self.leaving {
-                s.glass.set_shadow(&self.style)?;
+                if shadow_changed {
+                    s.glass.set_shadow(&self.style)?;
+                }
+                if rim_changed {
+                    s.glass.set_rim(&st.pal, self.style.glass_rim)?;
+                }
             }
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
@@ -991,7 +1008,7 @@ mod tests {
         for dark in [true, false] {
             let pal = Palette::new(dark, Color::WHITE, 0.62);
             let mut look = Look { shadow_strength: 0.34, shadow_size: 0.5, ..Look::default() };
-            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, look.shadow_level(dark), look.shadow_size)?;
+            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, look.shadow_level(dark), look.shadow_size, look.glass_blur, look.glass_rim)?;
             for glass in [&bar, &quick, &tip] {
                 glass.style(&style, &pal)?;
             }

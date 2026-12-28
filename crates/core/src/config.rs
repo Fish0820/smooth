@@ -169,8 +169,12 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
-    /// 0.3 (clear) – 0.95 (nearly solid).
+    /// 0.1 (clear) – 0.95 (nearly solid).
     pub tint: f32,
+    /// 0.0 (none) – 2.0 (strong frost); 1.0 matches the default blur.
+    pub glass_blur: f32,
+    /// 0.0 (borderless) – 2.5 (bright edge); 1.0 matches the default rim.
+    pub glass_rim: f32,
     /// Outer shadow of the taskbar, panels, menus, tooltips, and dialogs.
     pub shadow: bool,
     /// 0.0 (none) – 1.5 (strong); 1.0 matches the default strength.
@@ -180,6 +184,8 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
+    /// Optional secondary typeface for glyphs missing from `font` (e.g. CJK).
+    pub font_fallback: String,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
@@ -187,6 +193,12 @@ pub struct Look {
 }
 
 impl Look {
+    pub const TINT_MIN: f32 = 0.1;
+    pub const TINT_MAX: f32 = 0.95;
+    pub const GLASS_BLUR_MIN: f32 = 0.0;
+    pub const GLASS_BLUR_MAX: f32 = 2.0;
+    pub const GLASS_RIM_MIN: f32 = 0.0;
+    pub const GLASS_RIM_MAX: f32 = 2.5;
     pub const SHADOW_STRENGTH_MIN: f32 = 0.0;
     pub const SHADOW_STRENGTH_MAX: f32 = 1.5;
     pub const SHADOW_SIZE_MIN: f32 = 0.25;
@@ -361,11 +373,14 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
+            glass_blur: 1.0,
+            glass_rim: 1.0,
             shadow: true,
             shadow_strength: 1.0,
             shadow_size: 1.0,
             accent: String::new(),
             font: String::new(),
+            font_fallback: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
@@ -493,7 +508,9 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(Look::TINT_MIN, Look::TINT_MAX) } else { 0.62 };
+        self.look.glass_blur = if self.look.glass_blur.is_finite() { self.look.glass_blur.clamp(Look::GLASS_BLUR_MIN, Look::GLASS_BLUR_MAX) } else { 1.0 };
+        self.look.glass_rim = if self.look.glass_rim.is_finite() { self.look.glass_rim.clamp(Look::GLASS_RIM_MIN, Look::GLASS_RIM_MAX) } else { 1.0 };
         self.look.shadow_strength = if self.look.shadow_strength.is_finite() { self.look.shadow_strength.clamp(Look::SHADOW_STRENGTH_MIN, Look::SHADOW_STRENGTH_MAX) } else { 1.0 };
         self.look.shadow_size = if self.look.shadow_size.is_finite() { self.look.shadow_size.clamp(Look::SHADOW_SIZE_MIN, Look::SHADOW_SIZE_MAX) } else { 1.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
@@ -594,10 +611,11 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\nshadow_strength = 4.0\nshadow_size = 4.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
-        assert_eq!((c.look.tint, c.look.shadow_strength, c.look.shadow_size, c.look.accent.as_str(), c.alerts.seconds), (0.95, 1.5, 1.5, "", 2));
-        assert_eq!(Config::parse("[look]\nshadow_strength = -1.0\nshadow_size = 0.0\n").look.shadow_strength, 0.0);
-        assert_eq!(Config::parse("[look]\nshadow_size = 0.0\n").look.shadow_size, 0.25);
+        let c = Config::parse("[look]\ntint = 9.0\nglass_blur = 9.0\nglass_rim = 9.0\nshadow_strength = 4.0\nshadow_size = 4.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
+        assert_eq!((c.look.tint, c.look.glass_blur, c.look.glass_rim), (0.95, 2.0, 2.5));
+        assert_eq!((c.look.shadow_strength, c.look.shadow_size, c.look.accent.as_str(), c.alerts.seconds), (1.5, 1.5, "", 2));
+        let low = Config::parse("[look]\ntint = 0.0\nglass_blur = -1.0\nglass_rim = -1.0\nshadow_strength = -1.0\nshadow_size = 0.0\n");
+        assert_eq!((low.look.tint, low.look.glass_blur, low.look.glass_rim, low.look.shadow_strength, low.look.shadow_size), (0.1, 0.0, 0.0, 0.0, 0.25));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
     #[test]
@@ -626,8 +644,10 @@ mod tests {
     #[test]
     fn invalid_shadow_settings_preserve_the_rest_of_the_look() {
         for value in ["nan", "inf", "-inf", "\"strong\""] {
-            let c = Config::parse(&format!("[look]\ntint = 0.5\nshadow = false\nshadow_strength = {value}\nshadow_size = {value}"));
-            assert_eq!((c.look.tint, c.look.shadow, c.look.shadow_strength, c.look.shadow_size), (0.5, false, 1.0, 1.0));
+            let text = format!("[look]\ntint = 0.5\nglass_blur = {value}\nglass_rim = {value}\nshadow = false\nshadow_strength = {value}\nshadow_size = {value}\nfont_fallback = \"PingFang SC\"");
+            let c = Config::parse(&text);
+            assert_eq!((c.look.tint, c.look.glass_blur, c.look.glass_rim), (0.5, 1.0, 1.0));
+            assert_eq!((c.look.shadow, c.look.shadow_strength, c.look.shadow_size, c.look.font_fallback.as_str()), (false, 1.0, 1.0, "PingFang SC"));
         }
         let c = Config::parse("[look]\nshadow = \"yes\"\nshadow_strength = 0.0");
         assert!(c.look.shadow);

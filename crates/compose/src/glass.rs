@@ -43,6 +43,9 @@ pub struct GlassStyle {
     pub shadow_strength: f32,
     pub shadow_reach: f32,
     pub frost_blur: f32,
+    pub extra_blur: f32,
+    pub glass_blur: f32,
+    pub glass_rim: f32,
 }
 
 impl GlassStyle {
@@ -50,9 +53,10 @@ impl GlassStyle {
         (34.0 * size * scale).round().max(1.0)
     }
 
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, size: f32) -> Result<GlassStyle> {
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, size: f32, blur: f32, rim: f32) -> Result<GlassStyle> {
         let (reach, corner) = (Self::reach(scale, size), (22.0 * scale).round());
-        let frost_blur = (34.0 * scale).round() * 0.6;
+        let frost_blur = ((34.0 * scale).round() * 0.6 * blur).max(0.0);
+        let extra_blur = ((blur - 1.0).max(0.0) * 24.0 * scale).max(0.0);
         let shadow = if strength > 0.0 {
             let inset = reach + corner;
             let n = (inset * 2.0) as u32 + 2;
@@ -67,7 +71,7 @@ impl GlassStyle {
         } else {
             None
         };
-        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach, frost_blur })
+        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach, frost_blur, extra_blur, glass_blur: blur, glass_rim: rim })
     }
 
     /// Rebuild only the shadow texture when the effective strength or reach changes.
@@ -76,8 +80,16 @@ impl GlassStyle {
         if strength == self.shadow_strength && reach == self.shadow_reach {
             return Ok(false);
         }
-        *self = Self::new(gfx, self.backdrop.clone(), scale, strength, size)?;
+        *self = Self::new(gfx, self.backdrop.clone(), scale, strength, size, self.glass_blur, self.glass_rim)?;
         Ok(true)
+    }
+
+    pub fn set_rim(&mut self, rim: f32) -> bool {
+        if rim == self.glass_rim {
+            return false;
+        }
+        self.glass_rim = rim;
+        true
     }
 }
 
@@ -230,7 +242,8 @@ impl Glass {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    let base: IGraphicsEffectSource = if s.extra_blur > 0.0 { Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.extra_blur).cast()? } else { src.cast()? };
+                    let fx = Effect::saturation(base, if p.dark { 1.55 } else { 1.35 });
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -242,7 +255,7 @@ impl Glass {
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
-            let live = matches!(s.backdrop, Backdrop::Live);
+            let live = matches!(s.backdrop, Backdrop::Live) && s.frost_blur > 0.0;
             if live {
                 let src = CompositionEffectSourceParameter::Create(h!("below"))?;
                 let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.frost_blur))?.CreateBrush()?;
@@ -269,15 +282,22 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
 
-        let rim = c.CreateLinearGradientBrush()?;
-        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        self.set_rim(p, s.glass_rim)?;
 
         // Keep the geometry bound even when the shadow is switched off.
         self.set_shadow(s)
+    }
+
+    pub fn set_rim(&self, p: &Palette, strength: f32) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let rim = c.CreateLinearGradientBrush()?;
+        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        let top = p.rim.alpha((p.rim.a * strength).clamp(0.0, 1.0));
+        let bottom = p.rim.alpha((p.rim.a * strength * 0.3).clamp(0.0, 1.0));
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(top))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(bottom))?)?;
+        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)
     }
 
     pub fn set_shadow(&self, s: &GlassStyle) -> Result<()> {
@@ -548,21 +568,31 @@ mod tests {
         let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
         let gfx = Gfx::new()?;
         let glass = Glass::new(&gfx, (800.0, 600.0))?;
-        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 0.0, 1.0)?;
-        glass.style(&off, &Palette::new(true, Color::WHITE, 0.62))?;
+        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 0.0, 1.0, 1.0, 1.0)?;
+        let pal = Palette::new(true, Color::WHITE, 0.62);
+        glass.style(&off, &pal)?;
         let backdrop = glass.backdrop.Brush()?;
         assert!(off.shadow.is_none() && !glass.shadow.IsVisible()?);
         for (strength, size, reach) in [(0.5, 0.5, 17.0), (1.0, 1.0, 34.0), (1.5, 1.5, 51.0)] {
-            let style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, strength, size)?;
+            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, strength, size, 1.0, 1.0)?;
             assert_eq!(style.shadow_reach, reach);
             assert_eq!(style.frost_blur, off.frost_blur);
+            assert_eq!(style.extra_blur, 0.0);
             glass.set_shadow(&style)?;
+            assert!(style.set_rim(2.0));
+            assert!(!style.set_rim(2.0));
+            glass.set_rim(&pal, style.glass_rim)?;
             assert!(glass.shadow.IsVisible()?);
             assert_eq!(Some(glass.shadow.Brush()?.cast::<CompositionNineGridBrush>()?), style.shadow);
             glass.set_shadow(&off)?;
             assert!(!glass.shadow.IsVisible()?);
             assert_eq!(glass.backdrop.Brush()?, backdrop);
         }
+        let frosted = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0, 1.0, 1.5, 1.0)?;
+        assert!(frosted.frost_blur > off.frost_blur);
+        assert!(frosted.extra_blur > 0.0);
+        let clear = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0, 1.0, 0.0, 0.0)?;
+        assert_eq!((clear.frost_blur, clear.extra_blur, clear.glass_rim), (0.0, 0.0, 0.0));
         Ok(())
     }
 }

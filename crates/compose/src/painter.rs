@@ -41,6 +41,7 @@ pub struct Shared {
     dwrite: IDWriteFactory,
     formats: RefCell<HashMap<Key, IDWriteTextFormat>>,
     family: RefCell<(HSTRING, HSTRING)>,
+    fallback: RefCell<Option<IDWriteFontFallback>>,
     /// The language of the texts. It decides which typeface stands in for signs that the chosen one does not have.
     locale: RefCell<HSTRING>,
     round: ID2D1StrokeStyle,
@@ -68,6 +69,7 @@ impl Shared {
                 cut: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
+                fallback: RefCell::new(None),
                 locale: Default::default(),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
             })
@@ -79,6 +81,28 @@ impl Shared {
         *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
+    }
+    /// Empty name: Windows' own fallback chain.
+    pub fn set_fallback(&self, name: &str) {
+        *self.fallback.borrow_mut() = self.build_fallback(name);
+        self.formats.borrow_mut().clear();
+        self.widths.borrow_mut().clear();
+    }
+    fn build_fallback(&self, name: &str) -> Option<IDWriteFontFallback> {
+        if name.is_empty() || !self.has_family(name) {
+            return None;
+        }
+        unsafe {
+            let factory: IDWriteFactory2 = self.dwrite.cast().ok()?;
+            let system = factory.GetSystemFontFallback().ok()?;
+            let builder = factory.CreateFontFallbackBuilder().ok()?;
+            let wide = HSTRING::from(name);
+            let targets = [wide.as_ptr()];
+            let ranges = [DWRITE_UNICODE_RANGE { first: 0x0000, last: 0x10FFFF }];
+            builder.AddMapping(&ranges, &targets, None, PCWSTR::null(), PCWSTR::null(), 1.0).ok()?;
+            builder.AddMappings(&system).ok()?;
+            builder.CreateFontFallback().ok()
+        }
     }
     /// Texts that were drawn since the last call and had to be cut. Nothing is collected before the first one.
     pub fn cut(&self) -> Vec<String> {
@@ -122,6 +146,11 @@ impl Shared {
             f.SetParagraphAlignment(if wrap { DWRITE_PARAGRAPH_ALIGNMENT_NEAR } else { DWRITE_PARAGRAPH_ALIGNMENT_CENTER })?;
             f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP })?;
             if !icon {
+                if let Some(fb) = &*self.fallback.borrow() {
+                    if let Ok(f1) = f.cast::<IDWriteTextFormat1>() {
+                        let _ = f1.SetFontFallback(fb);
+                    }
+                }
                 let dots = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
                 f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &dots)?;
             }
@@ -478,5 +507,26 @@ impl Drop for Painter<'_> {
         while !self.clips.is_empty() {
             self.unclip();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_fallback_font_activates_for_installed_families_and_measures_mixed_text() -> Result<()> {
+        let gfx = Gfx::new()?;
+        let sh = &gfx.shared;
+        assert!(sh.fallback.borrow().is_none());
+        sh.set_fallback("Segoe UI");
+        assert!(sh.fallback.borrow().is_some());
+        let (w, h) = sh.measure("WeChat 微信 20:50", 13.5, 600, None);
+        assert!(w > 0.0 && h > 0.0);
+        sh.set_fallback("DefinitelyNotAnInstalledFont12345");
+        assert!(sh.fallback.borrow().is_none());
+        sh.set_fallback("");
+        assert!(sh.fallback.borrow().is_none());
+        Ok(())
     }
 }

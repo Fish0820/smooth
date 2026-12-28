@@ -254,6 +254,7 @@ impl App {
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
+        gfx.shared.set_fallback(&cfg.look.font_fallback);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
@@ -1218,7 +1219,8 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        let blur = (9.0 * self.st.cfg.look.glass_blur).round() as u32;
+        jobs::wallpaper(&self.link, main, v, blur);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1736,7 +1738,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::FontFallback, &c.look.font_fallback), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2114,11 +2116,12 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
-        // Overlay::refresh swaps the shared shadow brush live. Avoid recreating every
-        // backdrop and page on each step of the slider.
+        // Overlay::refresh swaps the shared shadow brush and rim highlight live. Avoid
+        // recreating every backdrop and page on each step of those sliders.
         was.look.shadow = now.look.shadow;
         was.look.shadow_strength = now.look.shadow_strength;
         was.look.shadow_size = now.look.shadow_size;
+        was.look.glass_rim = now.look.glass_rim;
         if was == now {
             self.dirty |= topic::VIEW;
             return;
@@ -2127,8 +2130,11 @@ impl App {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }
+            if was.look.font_fallback != now.look.font_fallback {
+                self.gfx.shared.set_fallback(&now.look.font_fallback);
+            }
             self.look();
-            if was.look.glass != now.look.glass {
+            if was.look.glass != now.look.glass || (was.look.glass_blur != now.look.glass_blur && self.wallpaper_glass()) {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);

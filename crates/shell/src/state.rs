@@ -113,6 +113,7 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    FontFallback,
     Filter,
     /// The search in what was copied.
     Clips,
@@ -125,6 +126,8 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    GlassBlur,
+    GlassRim,
     Shadow,
     ShadowSize,
     IconSize,
