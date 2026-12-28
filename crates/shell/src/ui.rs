@@ -185,6 +185,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
+    /// Pinned icons inside Status, including a slot for overflow when needed.
+    pub tray_slots: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

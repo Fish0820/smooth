@@ -97,8 +97,8 @@ Turn on *Settings → Bar → Islands → Show desktop* for a button in the corn
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
-Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
+You can also use *Settings → Bar → Tray icons*. Pinned icons appear inside the status island, to the left of the weather, while their apps are running.
+Drag the status island to move them together. When space runs out, select the count to see the rest in quick settings.
 
 ## Your taskbar always comes back
 

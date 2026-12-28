@@ -14,6 +14,8 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// A 16-pixel icon with the same side padding as Weather.
+pub const TRAY_SLOT: f32 = 34.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -235,29 +237,26 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    if ctx.tray_slots == 0 {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
-    let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
-    f.gap(5.0);
+    let pins: Vec<_> = pinned_tray(st).collect();
+    let visible = if pins.len() > ctx.tray_slots { ctx.tray_slots - 1 } else { pins.len() };
     for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+        f.add(TRAY_SLOT, |ui, r| super::quick::tray_icon(ui, i, r.inset(0.0, 4.0), 16.0));
     }
     if visible < pins.len() {
-        f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
+        f.add(TRAY_SLOT, |ui, r| {
+            let q = r.inset(0.0, 4.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            ui.spot(q, tr("In the background"), 16.0, Act::Open(What::Quick(Quick::Main)));
         });
     }
-    f.gap(5.0);
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
@@ -266,10 +265,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
-        Island::Tray => return tray(f, st, ctx),
+        Island::Tray => return,
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
+            tray(f, st, ctx);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.

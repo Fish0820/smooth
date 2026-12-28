@@ -13,16 +13,27 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
-/// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
+/// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps` and `ctx.tray_slots`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
-    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
-    // The apps take what the others leave.
+    // Preserve the standalone tray position in config for older builds, but never place it twice.
+    let order = st.cfg.bar.order.iter().copied().filter(|i| *i != Island::Tray);
+    let mid = order.clone().position(|i| i == Island::Pill).unwrap_or(0);
+    ctx.tray_slots = 0;
+    let mut items: Vec<_> = order.clone().map(|i| Item { kind: i, w: if i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, i).0 } }).collect();
     let n = st.tasks_on(ctx.monitor).len();
+    // Measure Status without pins first. Always leave space for the pill, Start and More apps.
+    let pins = bar::pinned_tray(st).count();
+    if pins > 0 {
+        let fixed: f32 = items.iter().filter(|i| i.kind.fixed() && i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        let apps = 10.0 + bar::SLOT * if n == 0 { 1.0 } else { 2.0 };
+        let room = (ctx.w - MARGIN * 2.0 - fixed - apps).min(ctx.w * 0.18);
+        ctx.tray_slots = pins.min((room / bar::TRAY_SLOT) as usize);
+        if let Some(status) = items.iter_mut().find(|i| i.kind == Island::Status) {
+            status.w += ctx.tray_slots as f32 * bar::TRAY_SLOT;
+        }
+    }
+    // The apps take what the others leave.
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
@@ -31,7 +42,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
-        let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
+        let far = |i: &Item<Island>| order.clone().position(|o| o == i.kind).unwrap_or(mid).abs_diff(mid);
         let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
@@ -51,7 +62,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     });
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
+        let at = order.clone().position(|o| o == i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
             Ordering::Equal => 0.5,
@@ -113,24 +124,78 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, tray_slots: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    fn tray_icon(key: &str) -> smooth_platform::tray::Icon {
+        let mut icon = smooth_platform::tray::Icon::default();
+        icon.pin_key = key.into();
+        icon.tip = key.into();
+        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        icon
+    }
+
     #[test]
-    fn tray_only_takes_space_for_visible_pins() {
+    fn tray_buttons_match_weather_and_keep_their_actions() -> windows::core::Result<()> {
+        use crate::state::{Act, Quick, What};
+        use smooth_core::feeds::{Sky, Weather};
+        use windows::Win32::System::WinRT::*;
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
+        let gfx = Gfx::new()?;
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.weather = Some(Weather { temp: 6.0, feels: 5.0, wind: 2.0, humidity: 50.0, sky: Sky::Cloudy, day: true, hours: vec![], days: vec![] });
+        st.tray = vec![tray_icon("mail"), tray_icon("chat")];
+        st.cfg.bar.toggle_tray_pin("chat");
+        st.cfg.bar.toggle_tray_pin("mail");
+        let row = islands(&st, &gfx.shared, &mut ctx, None);
+        let r = row.iter().find(|(i, _)| *i == Island::Status).unwrap().1;
+        assert_eq!(bar::size(&st, &gfx.shared, ctx, Island::Status), (r.w, r.h));
+        gfx.offscreen(r.w as u32, r.h as u32, 1.0, |p| {
+            let mut ui = crate::ui::Ui::new(p, &st, ctx);
+            bar::draw(&mut ui, Island::Status);
+            let buttons = &ui.out.spots;
+            assert_eq!(buttons.len(), 5);
+            assert!(matches!(buttons[0].act, Act::Tray(1)) && matches!(buttons[0].alt, Act::TrayMenu(1)));
+            assert_eq!(buttons[0].tip.as_deref(), Some("chat"));
+            assert!(matches!(buttons[1].act, Act::Tray(0)));
+            assert!(matches!(buttons[2].act, Act::Toggle(What::Weather)));
+            assert!(matches!(buttons[3].act, Act::Toggle(What::Quick(Quick::Main))));
+            assert!(buttons.windows(2).all(|pair| pair[0].r.right() == pair[1].r.x));
+            assert!(buttons.iter().all(|b| b.glow == Some(16.0) && b.r.y == 4.0 && b.r.h == 32.0));
+        })?;
+        // With room for just one button, the count still opens all icons without Weather.
+        ctx.tray_slots = 1;
+        st.weather = None;
+        gfx.offscreen(r.w as u32, r.h as u32, 1.0, |p| {
+            let mut ui = crate::ui::Ui::new(p, &st, ctx);
+            bar::draw(&mut ui, Island::Status);
+            assert_eq!(ui.out.spots.len(), 3);
+            assert!(matches!(ui.out.spots[0].act, Act::Open(What::Quick(Quick::Main))));
+        })?;
+        Ok(())
+    }
+
+    #[test]
+    fn pinned_icons_only_take_space_inside_status_while_available() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         let original = islands(&st, &sh, &mut ctx, None);
+        let status = |row: &[(Island, Rect)]| row.iter().find(|(i, _)| *i == Island::Status).unwrap().1;
         st.cfg.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
-        let mut icon = smooth_platform::tray::Icon::default();
-        icon.pin_key = "app:chat:1".into();
-        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
-        st.tray.push(icon);
+        st.tray.push(tray_icon("app:chat:1"));
         let shown = islands(&st, &sh, &mut ctx, None);
-        assert!(shown.iter().any(|(i, r)| *i == Island::Tray && r.w > 0.0));
+        assert_eq!(shown.len(), original.len());
+        assert!(!shown.iter().any(|(i, _)| *i == Island::Tray));
+        assert_eq!(status(&shown).w - status(&original).w, 34.0);
+        // An older config can have a separate tray anywhere in the row.
+        st.cfg.bar.order.retain(|i| *i != Island::Tray);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), shown);
+        st.cfg.bar.order.push(Island::Tray);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), shown);
         st.tray[0].hidden = true;
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
         st.tray[0].hidden = false;
@@ -141,8 +206,16 @@ mod tests {
             st.cfg.bar.toggle_tray_pin(&other.pin_key);
             st.tray.push(other);
         }
-        let width = bar::size(&st, &sh, ctx, Island::Tray).0;
-        assert!(width > 42.0 && width <= ctx.w * 0.2);
+        for width in [1920.0, 1366.0, 800.0, 640.0] {
+            ctx.w = width;
+            let row = islands(&st, &sh, &mut ctx, None);
+            let added = status(&row).w - status(&original).w;
+            assert!(added > 0.0 && added <= width * 0.18);
+            assert!(row.iter().all(|(i, r)| *i != Island::Tray && r.x >= MARGIN && r.right() <= width - MARGIN));
+        }
+        st.cfg.bar.tray_pins.clear();
+        ctx.w = 1920.0;
+        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
     }
 
     #[test]
