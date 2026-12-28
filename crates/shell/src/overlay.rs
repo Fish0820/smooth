@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island, Look};
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -63,44 +63,6 @@ pub fn panel_owner(w: &What) -> Option<Island> {
 }
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
-}
-
-/// One adjustable shadow brush per screen for the bar, its tips and previews, and Settings.
-/// Other panels keep the theme shadow even when they reuse the same glass.
-struct GlassStyles {
-    theme: GlassStyle,
-    adjusted: Option<GlassStyle>,
-}
-
-impl GlassStyles {
-    fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, dark: bool) -> Result<Self> {
-        Ok(Self { theme: GlassStyle::new(gfx, backdrop, scale, Look::theme_shadow(dark))?, adjusted: None })
-    }
-
-    fn set_strength(&mut self, gfx: &Rc<Gfx>, scale: f32, strength: f32) -> Result<bool> {
-        if strength == self.adjusted.as_ref().unwrap_or(&self.theme).shadow_strength {
-            return Ok(false);
-        }
-        self.adjusted = if strength == self.theme.shadow_strength { None } else { Some(GlassStyle::new(gfx, self.theme.backdrop.clone(), scale, strength)?) };
-        Ok(true)
-    }
-
-    fn adjustable(w: &What) -> bool {
-        matches!(w, What::Island(_) | What::Settings(_) | What::Tip { on_bar: true, .. } | What::Windows(_))
-    }
-
-    fn for_view(&self, w: &What) -> &GlassStyle {
-        if Self::adjustable(w) {
-            self.adjusted.as_ref().unwrap_or(&self.theme)
-        } else {
-            &self.theme
-        }
-    }
-
-    fn shadow_update(&self, from: &What, to: &What, strength_changed: bool) -> Option<&GlassStyle> {
-        let adjustable = Self::adjustable(to);
-        (Self::adjustable(from) != adjustable || (adjustable && strength_changed)).then(|| self.for_view(to))
-    }
 }
 
 /// How much of the bar a screen shows.
@@ -179,7 +141,7 @@ pub struct Overlay {
     bars: ContainerVisual,
     panels: ContainerVisual,
     touch: Touch,
-    styles: GlassStyles,
+    style: GlassStyle,
     wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
@@ -248,7 +210,7 @@ impl Overlay {
             bars,
             panels,
             touch,
-            styles: GlassStyles::new(gfx, Backdrop::Solid, scale, st.pal.dark)?,
+            style: GlassStyle::new(gfx, Backdrop::Solid, scale, st.cfg.look.shadow_level(st.pal.dark))?,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -302,11 +264,10 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
-        self.styles = GlassStyles::new(&self.gfx, backdrop, self.scale, st.pal.dark)?;
-        self.styles.set_strength(&self.gfx, self.scale, st.cfg.look.shadow_level(st.pal.dark))?;
+        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, st.cfg.look.shadow_level(st.pal.dark))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            s.redo(&cx, self.styles.for_view(&s.what))?;
+            s.redo(&cx, &self.style)?;
         }
         self.target = None;
         Ok(())
@@ -382,7 +343,7 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
-        let shadow_changed = self.styles.set_strength(&self.gfx, self.scale, st.cfg.look.shadow_level(st.pal.dark))?;
+        let shadow_changed = self.style.set_shadow_strength(&self.gfx, self.scale, st.cfg.look.shadow_level(st.pal.dark))?;
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -391,8 +352,8 @@ impl Overlay {
                     let (_, mut s) = old.remove(k);
                     let held = shown.held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
-                    if let Some(style) = self.styles.shadow_update(&s.what, &what, shadow_changed) {
-                        s.glass.set_shadow(style)?;
+                    if shadow_changed {
+                        s.glass.set_shadow(&self.style)?;
                     }
                     // Growing swings a little, going back does not.
                     let spring = match panel {
@@ -415,7 +376,7 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, self.styles.for_view(&what), size, &what, *r, edge)?;
+                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -449,7 +410,7 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
-                What::Tip { .. } => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -459,8 +420,8 @@ impl Overlay {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    if let Some(style) = self.styles.shadow_update(&s.what, &p.what, shadow_changed) {
-                        s.glass.set_shadow(style)?;
+                    if shadow_changed {
+                        s.glass.set_shadow(&self.style)?;
                     }
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     // From one app to the next the pointer is waiting for the pictures.
@@ -469,7 +430,7 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
-                    let s = Surface::new(&cx, self.styles.for_view(&p.what), size, &p.what, r, anchor)?;
+                    let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
@@ -486,6 +447,14 @@ impl Overlay {
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
+            }
+        }
+        if shadow_changed {
+            if let Some(s) = &self.cargo {
+                s.glass.set_shadow(&self.style)?;
+            }
+            for (s, _) in &self.leaving {
+                s.glass.set_shadow(&self.style)?;
             }
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
@@ -519,7 +488,7 @@ impl Overlay {
             (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
             (None, Some((what, r))) => {
                 // At once: it takes the place of what the pointer was on.
-                let s = Surface::new(&cx, self.styles.for_view(what), size, what, *r, (0.0, 0.0))?;
+                let s = Surface::new(&cx, &self.style, size, what, *r, (0.0, 0.0))?;
                 self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                 s.glass.show()?;
                 self.cargo = Some(s);
@@ -849,7 +818,7 @@ impl Overlay {
         x > -r && x < self.m.w + r && y > -r && y < self.m.h + r
     }
     /// Something of the stash hangs on the pointer. Screens next to each other show their part of it.
-    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32) -> Result<()> {
+    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32, shadow: f32) -> Result<()> {
         let k = self.scale;
         if self.held.is_none() {
             if !self.touches(size, at) {
@@ -857,7 +826,7 @@ impl Overlay {
             }
             let (w, h) = ((size.0 * k).round(), (size.1 * k).round());
             // By its lower part, so that the place it goes to can be seen.
-            let v = Held::new(&self.gfx, b, (w, h), (w / 2.0, h * 0.86), k, motion.follow())?;
+            let v = Held::new(&self.gfx, b, (w, h), (w / 2.0, h * 0.86), k, shadow, motion.follow())?;
             self.panels.Children()?.InsertAtTop(&v.root)?;
             self.held = Some(v);
             // Over windows that stay on top as well.
@@ -897,7 +866,7 @@ impl Overlay {
         let h = w * to.h / to.w;
         let on = |at: i32, size: f32, all: i32| (at as f32 - size / 2.0).clamp(12.0 * k, (all as f32 - size - 12.0 * k).max(12.0 * k));
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
-        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
+        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, st.cfg.look.shadow_factor(), time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         Some(time)
@@ -1008,49 +977,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn taskbar_tips_previews_and_settings_share_live_shadows_but_other_panels_keep_the_theme() -> Result<()> {
+    fn shared_glass_style_updates_shadow_strength_live_across_themes() -> Result<()> {
+        use smooth_core::color::{Color, Palette};
+        use smooth_core::config::Look;
         use windows::Win32::System::WinRT::*;
         let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
         let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
         let gfx = Gfx::new()?;
-        let pill = What::Island(Island::Pill);
-        let settings = What::Settings(Page::Look);
-        let tip = What::Tip { text: "Notes".into(), on_bar: true };
-        let other_tip = What::Tip { text: "Notes".into(), on_bar: false };
-        let preview = What::Windows("Notes".into());
+        let bar = smooth_compose::Glass::new(&gfx, (800.0, 600.0))?;
+        let quick = smooth_compose::Glass::new(&gfx, (800.0, 600.0))?;
+        let tip = smooth_compose::Glass::new(&gfx, (800.0, 600.0))?;
         for dark in [true, false] {
-            let mut styles = GlassStyles::new(&gfx, Backdrop::Solid, 1.0, dark)?;
-            let mut look = Look { shadow_strength: 0.39, ..Look::default() };
-            assert!(styles.set_strength(&gfx, 1.0, look.shadow_level(dark))?);
-            let shared = styles.for_view(&pill);
-            assert_eq!(shared.shadow_strength, look.shadow_level(dark));
-            for page in Page::ALL {
-                let view = What::Settings(page);
-                assert!(std::ptr::eq(styles.for_view(&view), shared));
-                assert!(std::ptr::eq(styles.shadow_update(&view, &view, true).unwrap(), shared));
-                assert!(styles.shadow_update(&settings, &view, false).is_none());
+            let pal = Palette::new(dark, Color::WHITE, 0.62);
+            let mut look = Look { shadow_strength: 0.34, ..Look::default() };
+            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, look.shadow_level(dark))?;
+            for glass in [&bar, &quick, &tip] {
+                glass.style(&style, &pal)?;
             }
-            for (hover, other) in [(&tip, &other_tip), (&preview, &What::Weather)] {
-                assert!(std::ptr::eq(styles.for_view(hover), shared));
-                assert!(std::ptr::eq(styles.shadow_update(hover, hover, true).unwrap(), shared));
-                assert!(std::ptr::eq(styles.shadow_update(hover, other, false).unwrap(), &styles.theme));
-                assert!(std::ptr::eq(styles.shadow_update(other, hover, false).unwrap(), shared));
+            assert_eq!(style.shadow_strength, look.shadow_level(dark));
+            assert!(style.shadow.is_some());
+            assert!(!style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+
+            look.shadow_strength = 1.2;
+            assert!(style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            assert_eq!(style.shadow_strength, look.shadow_level(dark));
+            for glass in [&bar, &quick, &tip] {
+                glass.set_shadow(&style)?;
             }
-            for panel in [What::Switcher, What::Welcome(0), What::Home, What::Quick(Quick::Main), What::Menu(Menu::Bar)] {
-                assert!(std::ptr::eq(styles.for_view(&panel), &styles.theme));
-                assert!(styles.shadow_update(&panel, &panel, true).is_none());
-                assert!(std::ptr::eq(styles.shadow_update(&settings, &panel, false).unwrap(), &styles.theme));
-                assert!(std::ptr::eq(styles.shadow_update(&panel, &settings, false).unwrap(), shared));
-            }
+
             look.shadow = false;
-            assert!(styles.set_strength(&gfx, 1.0, look.shadow_level(dark))?);
-            assert!(styles.for_view(&settings).shadow.is_none() && styles.for_view(&pill).shadow.is_none());
-            assert!(styles.for_view(&tip).shadow.is_none() && styles.for_view(&preview).shadow.is_none());
-            assert!(styles.for_view(&other_tip).shadow.is_some());
-            assert!(styles.for_view(&What::Switcher).shadow.is_some());
-            assert!(styles.set_strength(&gfx, 1.0, Look::theme_shadow(dark))?);
-            assert!(styles.adjusted.is_none());
-            assert!(!styles.set_strength(&gfx, 1.0, Look::theme_shadow(dark))?);
+            assert!(style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            assert!(style.shadow.is_none());
+            for glass in [&bar, &quick, &tip] {
+                glass.set_shadow(&style)?;
+            }
+
+            look.shadow = true;
+            look.shadow_strength = 1.0;
+            assert!(style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            assert_eq!(style.shadow_strength, Look::theme_shadow(dark));
+            assert!(style.shadow.is_some());
         }
         Ok(())
     }

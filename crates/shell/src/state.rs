@@ -42,11 +42,7 @@ pub enum What {
     /// One of them, taken from there by the pointer.
     Carried(isize),
     Menu(Menu),
-    /// Taskbar tips share their surface with panel tips and the colour picker.
-    Tip {
-        text: String,
-        on_bar: bool,
-    },
+    Tip(String),
     Settings(Page),
     Welcome(u8),
 }

@@ -171,7 +171,7 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
-    /// Shared outer shadow of the taskbar, its tips and previews, and Settings.
+    /// Outer shadow of the taskbar, panels, menus, tooltips, and dialogs.
     pub shadow: bool,
     /// 0.0 (none) – 1.5 (strong); 1.0 matches the default strength.
     pub shadow_strength: f32,
@@ -196,12 +196,18 @@ impl Look {
         }
     }
 
-    /// Effective shadow strength for the taskbar and Settings (`0.0` when switched off).
-    pub fn shadow_level(&self, dark: bool) -> f32 {
-        if !self.shadow {
-            return 0.0;
+    /// Effective shadow multiplier (`0.0` when switched off).
+    pub fn shadow_factor(&self) -> f32 {
+        if self.shadow {
+            self.shadow_strength
+        } else {
+            0.0
         }
-        Self::theme_shadow(dark) * self.shadow_strength
+    }
+
+    /// Effective glass shadow strength (`0.0` when switched off).
+    pub fn shadow_level(&self, dark: bool) -> f32 {
+        Self::theme_shadow(dark) * self.shadow_factor()
     }
 }
 
@@ -595,9 +601,11 @@ mod tests {
         assert_eq!(c.look.shadow_level(true), 1.0);
         assert_eq!(c.look.shadow_level(false), 0.55);
         c.look.shadow_strength = 0.5;
+        assert_eq!(c.look.shadow_factor(), 0.5);
         assert_eq!(c.look.shadow_level(true), 0.5);
         assert!((c.look.shadow_level(false) - 0.275).abs() < 1e-6);
         c.look.shadow = false;
+        assert_eq!(c.look.shadow_factor(), 0.0);
         assert_eq!(c.look.shadow_level(true), 0.0);
         assert_eq!(c.look.shadow_level(false), 0.0);
         let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());

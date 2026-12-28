@@ -2114,7 +2114,7 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
-        // Overlay::refresh swaps only the adjustable shadows. Avoid recreating every
+        // Overlay::refresh swaps the shared shadow brush live. Avoid recreating every
         // backdrop and page on each step of the slider.
         was.look.shadow = now.look.shadow;
         was.look.shadow_strength = now.look.shadow_strength;

@@ -63,6 +63,15 @@ impl GlassStyle {
         };
         Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach })
     }
+
+    /// Rebuild only the shadow texture when the effective strength changes.
+    pub fn set_shadow_strength(&mut self, gfx: &Rc<Gfx>, scale: f32, strength: f32) -> Result<bool> {
+        if strength == self.shadow_strength {
+            return Ok(false);
+        }
+        *self = Self::new(gfx, self.backdrop.clone(), scale, strength)?;
+        Ok(true)
+    }
 }
 
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
