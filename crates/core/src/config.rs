@@ -175,6 +175,8 @@ pub struct Look {
     pub shadow: bool,
     /// 0.0 (none) – 1.5 (strong); 1.0 matches the default strength.
     pub shadow_strength: f32,
+    /// 0.25 (tight) – 1.5 (wide); 1.0 matches the default reach.
+    pub shadow_size: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -187,6 +189,8 @@ pub struct Look {
 impl Look {
     pub const SHADOW_STRENGTH_MIN: f32 = 0.0;
     pub const SHADOW_STRENGTH_MAX: f32 = 1.5;
+    pub const SHADOW_SIZE_MIN: f32 = 0.25;
+    pub const SHADOW_SIZE_MAX: f32 = 1.5;
 
     pub fn theme_shadow(dark: bool) -> f32 {
         if dark {
@@ -359,6 +363,7 @@ impl Default for Look {
             tint: 0.62,
             shadow: true,
             shadow_strength: 1.0,
+            shadow_size: 1.0,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -490,6 +495,7 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.look.shadow_strength = if self.look.shadow_strength.is_finite() { self.look.shadow_strength.clamp(Look::SHADOW_STRENGTH_MIN, Look::SHADOW_STRENGTH_MAX) } else { 1.0 };
+        self.look.shadow_size = if self.look.shadow_size.is_finite() { self.look.shadow_size.clamp(Look::SHADOW_SIZE_MIN, Look::SHADOW_SIZE_MAX) } else { 1.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -588,9 +594,10 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\nshadow_strength = 4.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
-        assert_eq!((c.look.tint, c.look.shadow_strength, c.look.accent.as_str(), c.alerts.seconds), (0.95, 1.5, "", 2));
-        assert_eq!(Config::parse("[look]\nshadow_strength = -1.0\n").look.shadow_strength, 0.0);
+        let c = Config::parse("[look]\ntint = 9.0\nshadow_strength = 4.0\nshadow_size = 4.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
+        assert_eq!((c.look.tint, c.look.shadow_strength, c.look.shadow_size, c.look.accent.as_str(), c.alerts.seconds), (0.95, 1.5, 1.5, "", 2));
+        assert_eq!(Config::parse("[look]\nshadow_strength = -1.0\nshadow_size = 0.0\n").look.shadow_strength, 0.0);
+        assert_eq!(Config::parse("[look]\nshadow_size = 0.0\n").look.shadow_size, 0.25);
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
     #[test]
@@ -601,6 +608,7 @@ mod tests {
         assert_eq!(c.look.shadow_level(true), 1.0);
         assert_eq!(c.look.shadow_level(false), 0.55);
         c.look.shadow_strength = 0.5;
+        c.look.shadow_size = 0.6;
         assert_eq!(c.look.shadow_factor(), 0.5);
         assert_eq!(c.look.shadow_level(true), 0.5);
         assert!((c.look.shadow_level(false) - 0.275).abs() < 1e-6);
@@ -611,14 +619,15 @@ mod tests {
         let mut saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(!saved.look.shadow);
         assert_eq!(saved.look.shadow_strength, 0.5);
+        assert_eq!(saved.look.shadow_size, 0.6);
         saved.look.shadow = true;
         assert_eq!(saved.look.shadow_level(true), 0.5);
     }
     #[test]
     fn invalid_shadow_settings_preserve_the_rest_of_the_look() {
         for value in ["nan", "inf", "-inf", "\"strong\""] {
-            let c = Config::parse(&format!("[look]\ntint = 0.5\nshadow = false\nshadow_strength = {value}"));
-            assert_eq!((c.look.tint, c.look.shadow, c.look.shadow_strength), (0.5, false, 1.0));
+            let c = Config::parse(&format!("[look]\ntint = 0.5\nshadow = false\nshadow_strength = {value}\nshadow_size = {value}"));
+            assert_eq!((c.look.tint, c.look.shadow, c.look.shadow_strength, c.look.shadow_size), (0.5, false, 1.0, 1.0));
         }
         let c = Config::parse("[look]\nshadow = \"yes\"\nshadow_strength = 0.0");
         assert!(c.look.shadow);

@@ -106,8 +106,12 @@ fn drop_shadow_opacity(shadow: f32) -> f32 {
     (0.45 * shadow).clamp(0.0, 1.0)
 }
 
+fn drop_shadow_blur(size: f32, scale: f32) -> f32 {
+    (26.0 * size * scale).max(1.0)
+}
+
 /// Something in the air above everything else, with its shadow. `w` and `h` as they are on the screen.
-fn afloat(gfx: &Rc<Gfx>, w: f32, h: f32, k: f32, shadow: f32, draw: impl Fn(&mut Painter)) -> Result<ContainerVisual> {
+fn afloat(gfx: &Rc<Gfx>, w: f32, h: f32, k: f32, shadow: f32, shadow_size: f32, draw: impl Fn(&mut Painter)) -> Result<ContainerVisual> {
     let c = &gfx.compositor;
     let l = gfx.layer()?;
     l.paint(w / k, h / k, k, draw)?;
@@ -115,8 +119,8 @@ fn afloat(gfx: &Rc<Gfx>, w: f32, h: f32, k: f32, shadow: f32, draw: impl Fn(&mut
     if opacity > 0.0 {
         let drop = c.CreateDropShadow()?;
         drop.SetMask(l.brush())?;
-        drop.SetBlurRadius(26.0 * k)?;
-        drop.SetOffset(Vector3 { X: 0.0, Y: 8.0 * k, Z: 0.0 })?;
+        drop.SetBlurRadius(drop_shadow_blur(shadow_size, k))?;
+        drop.SetOffset(Vector3 { X: 0.0, Y: (8.0 * shadow_size * k).round(), Z: 0.0 })?;
         drop.SetOpacity(opacity)?;
         l.visual.SetShadow(&drop)?;
     }
@@ -133,8 +137,9 @@ pub struct Held {
 }
 impl Held {
     /// `grip` is the place in the picture the pointer has it by.
-    pub fn new(gfx: &Rc<Gfx>, b: &Bitmap, (w, h): (f32, f32), grip: (f32, f32), k: f32, shadow: f32, spring: Option<Spring>) -> Result<Held> {
-        let body = afloat(gfx, w, h, k, shadow, |p| p.image(b, p.area(), 0.0, 1.0))?;
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gfx: &Rc<Gfx>, b: &Bitmap, (w, h): (f32, f32), grip: (f32, f32), k: f32, shadow: f32, shadow_size: f32, spring: Option<Spring>) -> Result<Held> {
+        let body = afloat(gfx, w, h, k, shadow, shadow_size, |p| p.image(b, p.area(), 0.0, 1.0))?;
         body.SetCenterPoint(Vector3 { X: grip.0, Y: grip.1, Z: 0.0 })?;
         body.SetOffset(Vector3 { X: -grip.0, Y: -grip.1, Z: 0.0 })?;
         // The place below it can still be made out.
@@ -162,11 +167,11 @@ impl Held {
 /// A picture that flies from one place to another and shrinks on the way. `from` and `to` have the
 /// same shape. A `fresh` one pops up where it starts. It is gone when `time` is over.
 #[allow(clippy::too_many_arguments)]
-pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32, fresh: bool, shadow: f32, time: Duration) -> Result<ContainerVisual> {
+pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32, fresh: bool, shadow: f32, shadow_size: f32, time: Duration) -> Result<ContainerVisual> {
     let c = &gfx.compositor;
     // It lands with the corners of the place it lands on.
     let q = radius * from.w / to.w.max(1.0);
-    let v = afloat(gfx, from.w, from.h, k, shadow, |p| {
+    let v = afloat(gfx, from.w, from.h, k, shadow, shadow_size, |p| {
         let a = p.area();
         p.image(b, a, q / k, 1.0);
         p.stroke(a, q / k, 1.0, Color::WHITE.alpha(0.28));
@@ -261,7 +266,7 @@ impl Touch {
 
 #[cfg(test)]
 mod tests {
-    use super::drop_shadow_opacity;
+    use super::{drop_shadow_blur, drop_shadow_opacity};
 
     #[test]
     fn drop_shadow_opacity_scales_and_clamps() {
@@ -271,5 +276,8 @@ mod tests {
         assert!((drop_shadow_opacity(1.0) - 0.45).abs() < 1e-6);
         assert!((drop_shadow_opacity(1.5) - 0.675).abs() < 1e-6);
         assert_eq!(drop_shadow_opacity(3.0), 1.0);
+        assert_eq!(drop_shadow_blur(0.0, 1.0), 1.0);
+        assert_eq!(drop_shadow_blur(0.5, 1.0), 13.0);
+        assert_eq!(drop_shadow_blur(1.0, 1.5), 39.0);
     }
 }

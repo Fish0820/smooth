@@ -279,6 +279,7 @@ Tint = Tinte
 How strongly the glass is coloured = Intensidad del color del cristal
 Outer shadows = Sombras exteriores
 Shadow strength = Intensidad de la sombra
+Shadow size = Tamaño de la sombra
 Typeface = Tipografía
 Name of an installed font; empty for the system one = Nombre de una fuente instalada; vacío para la del sistema
 Motion = Movimiento

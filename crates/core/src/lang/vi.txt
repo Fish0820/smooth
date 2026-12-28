@@ -280,6 +280,7 @@ Tint = Sắc độ
 How strongly the glass is coloured = Độ đậm của màu kính
 Outer shadows = Đổ bóng ngoài
 Shadow strength = Độ đậm của bóng
+Shadow size = Độ rộng của bóng
 Typeface = Kiểu chữ
 Name of an installed font; empty for the system one = Nhập tên phông chữ đã cài. Để trống để dùng phông hệ thống.
 Motion = Hiệu ứng chuyển động

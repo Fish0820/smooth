@@ -466,9 +466,9 @@ impl App {
     }
     fn hang(&mut self) {
         let Some(t) = &self.taking else { return };
-        let shadow = self.st.cfg.look.shadow_factor();
+        let (shadow, shadow_size) = (self.st.cfg.look.shadow_factor(), self.st.cfg.look.shadow_size);
         for s in &mut self.screens {
-            let _ = s.hold(self.motion, &t.look, t.size, t.at, t.lean, shadow);
+            let _ = s.hold(self.motion, &t.look, t.size, t.at, t.lean, shadow, shadow_size);
         }
     }
     /// It was let go of, over a program that took it or not.

@@ -277,6 +277,7 @@ Tint = Tönung
 How strongly the glass is coloured = Stärke der Glastönung
 Outer shadows = Außenschatten
 Shadow strength = Schattenstärke
+Shadow size = Schattengröße
 Typeface = Schriftart
 Name of an installed font; empty for the system one = Name einer installierten Schriftart; leer für Systemstandard
 Motion = Bewegung

@@ -210,7 +210,7 @@ impl Overlay {
             bars,
             panels,
             touch,
-            style: GlassStyle::new(gfx, Backdrop::Solid, scale, st.cfg.look.shadow_level(st.pal.dark))?,
+            style: GlassStyle::new(gfx, Backdrop::Solid, scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size)?,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -264,7 +264,7 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
-        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, st.cfg.look.shadow_level(st.pal.dark))?;
+        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size)?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
@@ -343,7 +343,7 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
-        let shadow_changed = self.style.set_shadow_strength(&self.gfx, self.scale, st.cfg.look.shadow_level(st.pal.dark))?;
+        let shadow_changed = self.style.set_shadow(&self.gfx, self.scale, st.cfg.look.shadow_level(st.pal.dark), st.cfg.look.shadow_size)?;
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -818,7 +818,8 @@ impl Overlay {
         x > -r && x < self.m.w + r && y > -r && y < self.m.h + r
     }
     /// Something of the stash hangs on the pointer. Screens next to each other show their part of it.
-    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32, shadow: f32) -> Result<()> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32, shadow: f32, shadow_size: f32) -> Result<()> {
         let k = self.scale;
         if self.held.is_none() {
             if !self.touches(size, at) {
@@ -826,7 +827,7 @@ impl Overlay {
             }
             let (w, h) = ((size.0 * k).round(), (size.1 * k).round());
             // By its lower part, so that the place it goes to can be seen.
-            let v = Held::new(&self.gfx, b, (w, h), (w / 2.0, h * 0.86), k, shadow, motion.follow())?;
+            let v = Held::new(&self.gfx, b, (w, h), (w / 2.0, h * 0.86), k, shadow, shadow_size, motion.follow())?;
             self.panels.Children()?.InsertAtTop(&v.root)?;
             self.held = Some(v);
             // Over windows that stay on top as well.
@@ -866,7 +867,7 @@ impl Overlay {
         let h = w * to.h / to.w;
         let on = |at: i32, size: f32, all: i32| (at as f32 - size / 2.0).clamp(12.0 * k, (all as f32 - size - 12.0 * k).max(12.0 * k));
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
-        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, st.cfg.look.shadow_factor(), time).ok()?;
+        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, st.cfg.look.shadow_factor(), st.cfg.look.shadow_size, time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         Some(time)
@@ -989,24 +990,27 @@ mod tests {
         let tip = smooth_compose::Glass::new(&gfx, (800.0, 600.0))?;
         for dark in [true, false] {
             let pal = Palette::new(dark, Color::WHITE, 0.62);
-            let mut look = Look { shadow_strength: 0.34, ..Look::default() };
-            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, look.shadow_level(dark))?;
+            let mut look = Look { shadow_strength: 0.34, shadow_size: 0.5, ..Look::default() };
+            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, look.shadow_level(dark), look.shadow_size)?;
             for glass in [&bar, &quick, &tip] {
                 glass.style(&style, &pal)?;
             }
             assert_eq!(style.shadow_strength, look.shadow_level(dark));
+            assert_eq!(style.shadow_reach, 17.0);
             assert!(style.shadow.is_some());
-            assert!(!style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            assert!(!style.set_shadow(&gfx, 1.0, look.shadow_level(dark), look.shadow_size)?);
 
             look.shadow_strength = 1.2;
-            assert!(style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            look.shadow_size = 1.5;
+            assert!(style.set_shadow(&gfx, 1.0, look.shadow_level(dark), look.shadow_size)?);
             assert_eq!(style.shadow_strength, look.shadow_level(dark));
+            assert_eq!(style.shadow_reach, 51.0);
             for glass in [&bar, &quick, &tip] {
                 glass.set_shadow(&style)?;
             }
 
             look.shadow = false;
-            assert!(style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            assert!(style.set_shadow(&gfx, 1.0, look.shadow_level(dark), look.shadow_size)?);
             assert!(style.shadow.is_none());
             for glass in [&bar, &quick, &tip] {
                 glass.set_shadow(&style)?;
@@ -1014,8 +1018,10 @@ mod tests {
 
             look.shadow = true;
             look.shadow_strength = 1.0;
-            assert!(style.set_shadow_strength(&gfx, 1.0, look.shadow_level(dark))?);
+            look.shadow_size = 1.0;
+            assert!(style.set_shadow(&gfx, 1.0, look.shadow_level(dark), look.shadow_size)?);
             assert_eq!(style.shadow_strength, Look::theme_shadow(dark));
+            assert_eq!(style.shadow_reach, 34.0);
             assert!(style.shadow.is_some());
         }
         Ok(())

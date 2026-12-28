@@ -277,6 +277,7 @@ Tint = Zabarvení
 How strongly the glass is coloured = Intenzita průhlednosti
 Outer shadows = Vnější stíny
 Shadow strength = Intenzita stínu
+Shadow size = Velikost stínu
 Typeface = Písmo
 Name of an installed font; empty for the system one = Název nainstalovaného písma; prázdné pole znamená systémové
 Motion = Pohyb

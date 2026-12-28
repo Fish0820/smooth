@@ -279,6 +279,7 @@ Tint = 色の濃さ
 How strongly the glass is coloured = ガラスに色を付ける強さ
 Outer shadows = 外側の影
 Shadow strength = 影の強さ
+Shadow size = 影の大きさ
 Typeface = フォント
 Name of an installed font; empty for the system one = インストール済みのフォント名。空欄ならシステムのフォント
 Motion = 動き

@@ -42,11 +42,17 @@ pub struct GlassStyle {
     pub shadow: Option<CompositionNineGridBrush>,
     pub shadow_strength: f32,
     pub shadow_reach: f32,
+    pub frost_blur: f32,
 }
 
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
+    fn reach(scale: f32, size: f32) -> f32 {
+        (34.0 * size * scale).round().max(1.0)
+    }
+
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, size: f32) -> Result<GlassStyle> {
+        let (reach, corner) = (Self::reach(scale, size), (22.0 * scale).round());
+        let frost_blur = (34.0 * scale).round() * 0.6;
         let shadow = if strength > 0.0 {
             let inset = reach + corner;
             let n = (inset * 2.0) as u32 + 2;
@@ -61,15 +67,16 @@ impl GlassStyle {
         } else {
             None
         };
-        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach, frost_blur })
     }
 
-    /// Rebuild only the shadow texture when the effective strength changes.
-    pub fn set_shadow_strength(&mut self, gfx: &Rc<Gfx>, scale: f32, strength: f32) -> Result<bool> {
-        if strength == self.shadow_strength {
+    /// Rebuild only the shadow texture when the effective strength or reach changes.
+    pub fn set_shadow(&mut self, gfx: &Rc<Gfx>, scale: f32, strength: f32, size: f32) -> Result<bool> {
+        let reach = Self::reach(scale, size);
+        if strength == self.shadow_strength && reach == self.shadow_reach {
             return Ok(false);
         }
-        *self = Self::new(gfx, self.backdrop.clone(), scale, strength)?;
+        *self = Self::new(gfx, self.backdrop.clone(), scale, strength, size)?;
         Ok(true)
     }
 }
@@ -238,7 +245,7 @@ impl Glass {
             let live = matches!(s.backdrop, Backdrop::Live);
             if live {
                 let src = CompositionEffectSourceParameter::Create(h!("below"))?;
-                let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.6))?.CreateBrush()?;
+                let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.frost_blur))?.CreateBrush()?;
                 brush.SetSourceParameter(h!("below"), &c.CreateBackdropBrush()?)?;
                 f.SetBrush(&brush)?;
             }
@@ -270,13 +277,13 @@ impl Glass {
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
         // Keep the geometry bound even when the shadow is switched off.
-        let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
         self.set_shadow(s)
     }
 
     pub fn set_shadow(&self, s: &GlassStyle) -> Result<()> {
+        let r = s.shadow_reach;
+        self.shadow.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
+        self.shadow.StartAnimation(h!("Size"), &self.expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
         if let Some(brush) = &s.shadow {
             self.shadow.SetBrush(brush)?;
             self.shadow.SetIsVisible(true)
@@ -541,12 +548,14 @@ mod tests {
         let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
         let gfx = Gfx::new()?;
         let glass = Glass::new(&gfx, (800.0, 600.0))?;
-        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 0.0)?;
+        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 0.0, 1.0)?;
         glass.style(&off, &Palette::new(true, Color::WHITE, 0.62))?;
         let backdrop = glass.backdrop.Brush()?;
         assert!(off.shadow.is_none() && !glass.shadow.IsVisible()?);
-        for strength in [0.5, 1.0, 1.5] {
-            let style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, strength)?;
+        for (strength, size, reach) in [(0.5, 0.5, 17.0), (1.0, 1.0, 34.0), (1.5, 1.5, 51.0)] {
+            let style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, strength, size)?;
+            assert_eq!(style.shadow_reach, reach);
+            assert_eq!(style.frost_blur, off.frost_blur);
             glass.set_shadow(&style)?;
             assert!(glass.shadow.IsVisible()?);
             assert_eq!(Some(glass.shadow.Brush()?.cast::<CompositionNineGridBrush>()?), style.shadow);

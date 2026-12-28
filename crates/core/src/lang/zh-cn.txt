@@ -279,6 +279,7 @@ Tint = 着色强度
 How strongly the glass is coloured = 调整玻璃的颜色浓度
 Outer shadows = 外阴影
 Shadow strength = 阴影强度
+Shadow size = 阴影范围
 Typeface = 字体
 Name of an installed font; empty for the system one = 输入已安装的字体名称，留空使用系统字体
 Motion = 动画

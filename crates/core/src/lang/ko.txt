@@ -278,6 +278,7 @@ Tint = 색조
 How strongly the glass is coloured = 유리의 색상 강도
 Outer shadows = 외부 그림자
 Shadow strength = 그림자 강도
+Shadow size = 그림자 크기
 Typeface = 글꼴
 Name of an installed font; empty for the system one = 설치된 글꼴 이름. 비우면 시스템 글꼴 사용
 Motion = 애니메이션

@@ -2118,6 +2118,7 @@ impl App {
         // backdrop and page on each step of the slider.
         was.look.shadow = now.look.shadow;
         was.look.shadow_strength = now.look.shadow_strength;
+        was.look.shadow_size = now.look.shadow_size;
         if was == now {
             self.dirty |= topic::VIEW;
             return;

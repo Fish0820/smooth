@@ -276,6 +276,7 @@ Tint = Оттенок
 How strongly the glass is coloured = Интенсивность окраски стекла
 Outer shadows = Внешние тени
 Shadow strength = Сила тени
+Shadow size = Размер тени
 Typeface = Шрифт
 Name of an installed font; empty for the system one = Название установленного шрифта, пустое поле для системного
 Motion = Анимация

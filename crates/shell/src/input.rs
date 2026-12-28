@@ -554,6 +554,10 @@ impl App {
                 let raw = Look::SHADOW_STRENGTH_MIN + (Look::SHADOW_STRENGTH_MAX - Look::SHADOW_STRENGTH_MIN) * v;
                 c.look.shadow_strength = (raw * 100.0).round() / 100.0;
             }),
+            Slide::ShadowSize => self.set(|c| {
+                let raw = Look::SHADOW_SIZE_MIN + (Look::SHADOW_SIZE_MAX - Look::SHADOW_SIZE_MIN) * v;
+                c.look.shadow_size = (raw * 100.0).round() / 100.0;
+            }),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
