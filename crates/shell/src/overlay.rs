@@ -65,7 +65,7 @@ pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
 }
 
-/// One adjustable shadow brush per screen, shared by the bar and Settings.
+/// One adjustable shadow brush per screen for the bar, its tips and previews, and Settings.
 /// Other panels keep the theme shadow even when they reuse the same glass.
 struct GlassStyles {
     theme: GlassStyle,
@@ -86,7 +86,7 @@ impl GlassStyles {
     }
 
     fn adjustable(w: &What) -> bool {
-        matches!(w, What::Island(_) | What::Settings(_))
+        matches!(w, What::Island(_) | What::Settings(_) | What::Tip { on_bar: true, .. } | What::Windows(_))
     }
 
     fn for_view(&self, w: &What) -> &GlassStyle {
@@ -449,7 +449,7 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
-                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Tip { .. } => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -1008,13 +1008,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_and_islands_share_live_shadows_but_other_panels_keep_the_theme() -> Result<()> {
+    fn taskbar_tips_previews_and_settings_share_live_shadows_but_other_panels_keep_the_theme() -> Result<()> {
         use windows::Win32::System::WinRT::*;
         let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
         let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
         let gfx = Gfx::new()?;
         let pill = What::Island(Island::Pill);
         let settings = What::Settings(Page::Look);
+        let tip = What::Tip { text: "Notes".into(), on_bar: true };
+        let other_tip = What::Tip { text: "Notes".into(), on_bar: false };
+        let preview = What::Windows("Notes".into());
         for dark in [true, false] {
             let mut styles = GlassStyles::new(&gfx, Backdrop::Solid, 1.0, dark)?;
             let mut look = Look { shadow_strength: 0.39, ..Look::default() };
@@ -1027,7 +1030,13 @@ mod tests {
                 assert!(std::ptr::eq(styles.shadow_update(&view, &view, true).unwrap(), shared));
                 assert!(styles.shadow_update(&settings, &view, false).is_none());
             }
-            for panel in [What::Switcher, What::Welcome(0), What::Home, What::Quick(Quick::Main), What::Menu(Menu::Bar), What::Tip(String::new())] {
+            for (hover, other) in [(&tip, &other_tip), (&preview, &What::Weather)] {
+                assert!(std::ptr::eq(styles.for_view(hover), shared));
+                assert!(std::ptr::eq(styles.shadow_update(hover, hover, true).unwrap(), shared));
+                assert!(std::ptr::eq(styles.shadow_update(hover, other, false).unwrap(), &styles.theme));
+                assert!(std::ptr::eq(styles.shadow_update(other, hover, false).unwrap(), shared));
+            }
+            for panel in [What::Switcher, What::Welcome(0), What::Home, What::Quick(Quick::Main), What::Menu(Menu::Bar)] {
                 assert!(std::ptr::eq(styles.for_view(&panel), &styles.theme));
                 assert!(styles.shadow_update(&panel, &panel, true).is_none());
                 assert!(std::ptr::eq(styles.shadow_update(&settings, &panel, false).unwrap(), &styles.theme));
@@ -1036,6 +1045,8 @@ mod tests {
             look.shadow = false;
             assert!(styles.set_strength(&gfx, 1.0, look.shadow_level(dark))?);
             assert!(styles.for_view(&settings).shadow.is_none() && styles.for_view(&pill).shadow.is_none());
+            assert!(styles.for_view(&tip).shadow.is_none() && styles.for_view(&preview).shadow.is_none());
+            assert!(styles.for_view(&other_tip).shadow.is_some());
             assert!(styles.for_view(&What::Switcher).shadow.is_some());
             assert!(styles.set_strength(&gfx, 1.0, Look::theme_shadow(dark))?);
             assert!(styles.adjusted.is_none());

@@ -171,7 +171,7 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
-    /// Shared outer shadow of the taskbar islands and Settings.
+    /// Shared outer shadow of the taskbar, its tips and previews, and Settings.
     pub shadow: bool,
     /// 0.0 (none) – 1.5 (strong); 1.0 matches the default strength.
     pub shadow_strength: f32,
