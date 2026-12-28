@@ -516,6 +516,9 @@ mod tests {
 
     #[test]
     fn custom_fallback_font_activates_for_installed_families_and_measures_mixed_text() -> Result<()> {
+        use windows::Win32::System::WinRT::*;
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
         let gfx = Gfx::new()?;
         let sh = &gfx.shared;
         assert!(sh.fallback.borrow().is_none());
