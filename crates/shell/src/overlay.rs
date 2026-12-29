@@ -554,7 +554,7 @@ impl Overlay {
                 failed = r;
             }
         };
-        if let Some(b) = &self.backing {
+        if let Some(b) = &self.band {
             if shadow_changed {
                 note(b.set_shadow(&self.style));
             }
