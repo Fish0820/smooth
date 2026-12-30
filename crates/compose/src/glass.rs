@@ -39,11 +39,13 @@ pub enum Backdrop {
 
 pub struct GlassStyle {
     pub backdrop: Backdrop,
+    /// None at all, if nobody wants one.
     pub shadow: Option<CompositionNineGridBrush>,
     pub shadow_strength: f32,
+    pub shadow_round: f32,
     pub shadow_reach: f32,
-    /// How far down it falls; less than nothing is up.
-    shadow_drop: f32,
+    /// How far it falls, and which way.
+    shadow_drop: (f32, f32),
     pub frost_blur: f32,
     pub extra_blur: f32,
     pub glass_blur: f32,
@@ -55,22 +57,19 @@ impl GlassStyle {
         (34.0 * size * scale).round().max(1.0)
     }
 
-    fn drop(reach: f32, up: bool) -> f32 {
+    fn drop(reach: f32, way: (f32, f32)) -> (f32, f32) {
         let drop = (reach * 0.18).round();
-        if up {
-            -drop
-        } else {
-            drop
-        }
+        (way.0 * drop, way.1 * drop)
     }
 
+    /// `round`: 1 for a shadow of round corners, 0 for one of square ones. `way`: where it falls, `(0, 1)` is down.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, size: f32, up: bool, blur: f32, rim: f32) -> Result<GlassStyle> {
-        let (reach, corner) = (Self::reach(scale, size), (22.0 * scale).round());
-        let shadow_drop = Self::drop(reach, up);
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, (strength, round): (f32, f32), way: (f32, f32), size: f32, blur: f32, rim: f32) -> Result<GlassStyle> {
+        let (reach, corner) = (Self::reach(scale, size), (22.0 * scale * round).round());
+        let shadow_drop = Self::drop(reach, way);
         let frost_blur = ((34.0 * scale).round() * 0.6 * blur).max(0.0);
         let extra_blur = ((blur - 1.0).max(0.0) * 24.0 * scale).max(0.0);
-        let shadow = if strength > 0.0 {
+        let make = || -> Result<CompositionNineGridBrush> {
             let inset = reach + corner;
             let n = (inset * 2.0) as u32 + 2;
             let px = shadow_pixels(n, reach, corner, strength);
@@ -80,21 +79,20 @@ impl GlassStyle {
             let nine = gfx.compositor.CreateNineGridBrush()?;
             nine.SetInsets(inset)?;
             nine.SetSource(layer.brush())?;
-            Some(nine)
-        } else {
-            None
+            Ok(nine)
         };
-        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_reach: reach, shadow_drop, frost_blur, extra_blur, glass_blur: blur, glass_rim: rim })
+        let shadow = if strength > 0.0 { Some(make()?) } else { None };
+        Ok(GlassStyle { backdrop, shadow, shadow_strength: strength, shadow_round: round, shadow_reach: reach, shadow_drop, frost_blur, extra_blur, glass_blur: blur, glass_rim: rim })
     }
 
-    /// Rebuild only the shadow texture when the effective strength, reach, or direction changes.
-    pub fn set_shadow(&mut self, gfx: &Rc<Gfx>, scale: f32, strength: f32, size: f32, up: bool) -> Result<bool> {
+    /// Rebuild only the shadow texture when the effective strength, roundness, reach, or direction changes.
+    pub fn set_shadow(&mut self, gfx: &Rc<Gfx>, scale: f32, (strength, round): (f32, f32), way: (f32, f32), size: f32) -> Result<bool> {
         let reach = Self::reach(scale, size);
-        let shadow_drop = Self::drop(reach, up);
-        if strength == self.shadow_strength && reach == self.shadow_reach && shadow_drop == self.shadow_drop {
+        let shadow_drop = Self::drop(reach, way);
+        if strength == self.shadow_strength && round == self.shadow_round && reach == self.shadow_reach && shadow_drop == self.shadow_drop {
             return Ok(false);
         }
-        *self = Self::new(gfx, self.backdrop.clone(), scale, strength, size, up, self.glass_blur, self.glass_rim)?;
+        *self = Self::new(gfx, self.backdrop.clone(), scale, (strength, round), way, size, self.glass_blur, self.glass_rim)?;
         Ok(true)
     }
 
@@ -153,7 +151,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     bare: Cell<bool>,
-    lifted: Cell<f32>,
+    lifted: Cell<(f32, f32)>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -177,7 +175,7 @@ impl Glass {
         let pos2 = expr(&HSTRING::from(POS))?;
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
-        let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
+        let radius = expr(h!("Vector2(Min(g.r, Min(g.w, g.h) / 2), Min(g.r, Min(g.w, g.h) / 2))"))?;
 
         let geo = c.CreateRoundedRectangleGeometry()?;
         geo.StartAnimation(h!("Offset"), &pos2)?;
@@ -206,7 +204,7 @@ impl Glass {
         let line = c.CreateRoundedRectangleGeometry()?;
         line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
         line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, g.h / 2) - 0.5, 0), Max(Min(g.r, g.h / 2) - 0.5, 0))"))?)?;
+        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0), Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0))"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
         rim.Shapes()?.Append(&shape)?;
@@ -233,7 +231,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             bare: Cell::new(false),
-            lifted: Cell::new(0.0),
+            lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -314,21 +312,23 @@ impl Glass {
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        let top = p.rim.alpha((p.rim.a * strength).clamp(0.0, 1.0));
-        let bottom = p.rim.alpha((p.rim.a * strength * 0.3).clamp(0.0, 1.0));
+        let (top, bottom) = if p.edge.is_some() { p.rim } else { (p.rim.0.alpha((p.rim.0.a * strength).clamp(0.0, 1.0)), p.rim.1.alpha((p.rim.1.a * strength).clamp(0.0, 1.0))) };
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(top))?)?;
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(bottom))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)
+        let line = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
+        line.SetStrokeBrush(&rim)?;
+        line.SetStrokeThickness(if p.edge.is_some() { 2.0 } else { 1.0 })
     }
 
     pub fn set_shadow(&self, s: &GlassStyle) -> Result<()> {
-        let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {}, 0)", r - s.shadow_drop)))?)?;
+        let (r, (dx, dy)) = (s.shadow_reach, s.shadow_drop);
+        self.shadow.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {}, g.py - g.h * g.ay - {}, 0)", r - dx, r - dy)))?)?;
         self.shadow.StartAnimation(h!("Size"), &self.expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
         if let Some(brush) = &s.shadow {
             self.shadow.SetBrush(brush)?;
             self.shadow.SetIsVisible(true)
         } else {
+            self.shadow.SetBrush(None::<&CompositionBrush>)?;
             self.shadow.SetIsVisible(false)
         }
     }
@@ -452,12 +452,16 @@ impl Glass {
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
         scale(&self.root, None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
     }
-    /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
-    pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {
-        if self.lifted.replace(dy) == dy {
-            return Ok(());
+    /// Rise towards the pointer by so many pixels; none to lie down again.
+    pub fn lift(&self, by: (f32, f32), on: Option<Spring>) -> Result<()> {
+        let was = self.lifted.replace(by);
+        if was.0 != by.0 {
+            go(&self.root, h!("Offset.X"), None, by.0, on, Duration::ZERO)?;
         }
-        go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
+        if was.1 != by.1 {
+            go(&self.root, h!("Offset.Y"), None, by.1, on, Duration::ZERO)?;
+        }
+        Ok(())
     }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
@@ -589,6 +593,10 @@ pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
 /// Send one number of something to a value: on a spring that starts from where it is, as fast as it
 /// moves, or from `from`; without a spring at once. It sets out `after` a while.
 pub fn go(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration) -> Result<()> {
+    go_at(o, name, from, to, on, after, None)
+}
+/// The same with a speed of its own to set out with.
+pub fn go_at(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration, speed: Option<f32>) -> Result<()> {
     let o: CompositionObject = o.cast()?;
     let c = o.Compositor()?;
     // A spring without a way to go would not even start, and leave everything as it is.
@@ -601,6 +609,9 @@ pub fn go(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Op
     a.SetFinalValue(&single(to)?)?;
     if let Some(f) = from {
         a.SetInitialValue(&single(f)?)?;
+    }
+    if let Some(v) = speed {
+        a.SetInitialVelocity(v)?;
     }
     if !after.is_zero() {
         a.SetDelayTime(span(after))?;
@@ -636,13 +647,13 @@ mod tests {
         let _queue = unsafe { CreateDispatcherQueueController(queue) }?;
         let gfx = Gfx::new()?;
         let glass = Glass::new(&gfx, (800.0, 600.0))?;
-        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 0.0, 1.0, false, 1.0, 1.0)?;
+        let off = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (0.0, 1.0), (0.0, 1.0), 1.0, 1.0, 1.0)?;
         let pal = Palette::new(true, Color::WHITE, 0.62);
         glass.style(&off, &pal)?;
         let backdrop = glass.backdrop.Brush()?;
         assert!(off.shadow.is_none() && !glass.shadow.IsVisible()?);
         for (strength, size, reach) in [(0.5, 0.5, 17.0), (1.0, 1.0, 34.0), (1.5, 1.5, 51.0)] {
-            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, strength, size, false, 1.0, 1.0)?;
+            let mut style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (strength, 1.0), (0.0, 1.0), size, 1.0, 1.0)?;
             assert_eq!(style.shadow_reach, reach);
             assert_eq!(style.frost_blur, off.frost_blur);
             assert_eq!(style.extra_blur, 0.0);
@@ -656,12 +667,12 @@ mod tests {
             assert!(!glass.shadow.IsVisible()?);
             assert_eq!(glass.backdrop.Brush()?, backdrop);
         }
-        let frosted = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0, 1.0, false, 1.5, 1.0)?;
+        let frosted = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (1.0, 1.0), (0.0, 1.0), 1.0, 1.5, 1.0)?;
         assert!(frosted.frost_blur > off.frost_blur);
         assert!(frosted.extra_blur > 0.0);
-        let clear = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0, 1.0, true, 0.0, 0.0)?;
+        let clear = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (1.0, 1.0), (0.0, -1.0), 1.0, 0.0, 0.0)?;
         assert_eq!((clear.frost_blur, clear.extra_blur, clear.glass_rim), (0.0, 0.0, 0.0));
-        assert!(clear.shadow_drop < 0.0);
+        assert!(clear.shadow_drop.1 < 0.0);
         Ok(())
     }
 }
