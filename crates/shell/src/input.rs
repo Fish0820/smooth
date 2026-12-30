@@ -306,8 +306,9 @@ impl App {
         let to = on.map_or(TrayDrop::Keep, |s| s.tray_drop(&self.st, s.desktop_point(sx, sy), &d.key, d.pinned));
         let picture = self.st.tray.iter().position(|t| t.pin_key == d.key).and_then(|i| self.st.icon(&format!("tray:{i}")));
         if let Some(b) = picture {
+            let (shadow, shadow_size) = (self.st.cfg.look.shadow_factor(), self.st.cfg.look.shadow_size);
             for s in &mut self.screens {
-                let _ = s.hold(self.motion, &b, (24.0, 24.0), self.last, 0.0);
+                let _ = s.hold(self.motion, &b, (24.0, 24.0), self.last, 0.0, shadow, shadow_size);
             }
         }
         // The one that has made room is under the pointer now, and is not asked to go back.
