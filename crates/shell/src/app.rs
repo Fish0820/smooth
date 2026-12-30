@@ -2840,7 +2840,8 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                let fields = [(Field::Name, &c.general.name), (Field::FontFallback, &c.look.font_fallback), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)];
+                let fields =
+                    [(Field::Name, &c.general.name), (Field::FontFallback, &c.look.font_fallback), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)];
                 for (f, t) in fields {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
